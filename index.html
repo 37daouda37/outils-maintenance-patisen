@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Calculateur MTBF MTTR</title>
+<meta name="claude:search" content="Calculateur de maintenance industrielle qui donne le MTBF, le MTTR, la disponibilité et le taux de panne à partir du temps d'ouverture, du nombre de pannes et du temps d'arrêt. Un grand cadran coloré vert, orange ou rouge montre la disponibilité. On peut enregistrer les calculs par machine et copier un résumé à envoyer. Ressemble à un indicateur de tableau de bord d'atelier ou à un outil de fiabilité.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@700;800&family=Red+Hat+Text:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE work tool, used on the shop floor, calm and exact
+   IDEA the analog panel meter on a control cabinet door
+   PICTURE a large availability dial with red, orange and green zones and a needle
+   COLOUR oxford blue band, white panels, magenta for the result, signal green/orange/red
+   TYPE Red Hat Display + Red Hat Text
+   LAYOUT laptop: dial and figures left, inputs right; phone: title, dial, inputs, figures */
+:root{color-scheme:light dark;--bg:light-dark(#eef1f7,#070f26);--band:light-dark(#0b1f4b,#0b1f4b);--panel:light-dark(#fff,#101b3d);--ink:light-dark(#0d1530,#e9edf8);--mut:light-dark(#4d5878,#a5aecb);--line:light-dark(#d5dbe8,#24315c);--acc:light-dark(#c70e54,#ff4d8d);--ok:#12a150;--warn:#f08c00;--bad:#e0322b}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 "Red Hat Text",system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:"Red Hat Display",system-ui,sans-serif;letter-spacing:-.02em;line-height:1.05;margin:0}
+.top{background:var(--band);color:#fff;padding:20px max(4vw,16px) 90px}
+.top h1{font-size:clamp(28px,6vw,42px);font-weight:800}
+.top p{margin:6px 0 0;color:#c4cde6;max-width:60ch}
+.wrap{max-width:1180px;margin:-70px auto 0;padding:0 max(4vw,16px) 40px;display:grid;gap:16px;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);align-items:start}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px}
+.meter{padding:14px 18px 18px}
+.fig{position:relative;height:clamp(200px,42vw,290px)}
+.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+svg text{font-family:"Red Hat Text",system-ui,sans-serif}
+.verdict{display:flex;align-items:center;justify-content:center;gap:8px;font-weight:700;margin-top:4px}
+.dot{width:12px;height:12px;border-radius:50%;background:var(--ok)}
+.kpis{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:16px}
+.k{border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.k b{display:block;font:800 clamp(22px,5vw,30px)/1.1 "Red Hat Display",sans-serif;white-space:nowrap}
+.k span{color:var(--mut);font-size:14px}
+.k small{display:block;color:var(--mut);font-size:13px}
+.k.main b{color:var(--acc)}
+h2{font-size:22px;margin-bottom:12px}
+label{display:block;font-weight:500;margin:12px 0 4px}
+.row{display:flex;gap:8px}
+input,select{font:inherit;font-size:16px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px 12px;min-height:46px;width:100%}
+input:focus,select:focus,button:focus-visible{outline:3px solid color-mix(in srgb,var(--acc) 55%,transparent);outline-offset:1px}
+.row select{width:7.5em;flex:none}
+.help{color:var(--mut);font-size:13px;margin:4px 0 0}
+.quick{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+button{font:inherit;font-weight:700;min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--ink);padding:8px 14px;cursor:pointer}
+button:active{transform:translateY(1px)}
+.quick button{min-height:38px;font-size:14px;font-weight:500;padding:6px 10px}
+.btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
+.pri{background:var(--acc);border-color:var(--acc);color:#fff}
+.err{color:var(--bad);font-weight:700;font-size:14px;min-height:1.2em;margin-top:10px}
+.calc{font-size:14px;color:var(--mut);margin-top:14px;border-top:1px solid var(--line);padding-top:10px}
+.calc p{margin:3px 0}
+.thr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+details{margin-top:14px}summary{cursor:pointer;font-weight:700;min-height:44px;display:flex;align-items:center}
+.hist{grid-column:1/-1}
+.hist ul{list-style:none;margin:0;padding:0}
+.hist li{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:10px;align-items:center;border-top:1px solid var(--line);padding:10px 0}
+.hist li b{display:block}
+.hist li span{color:var(--mut);font-size:13px}
+.tag{font-weight:800;white-space:nowrap;padding:4px 10px;border-radius:999px;color:#fff}
+.hist li .tag{color:#fff;font-size:14px}
+.hist li button{min-height:40px;padding:4px 10px;font-weight:500}
+.empty{color:var(--mut)}
+.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;opacity:0;transition:opacity .2s;pointer-events:none}
+.toast.on{opacity:1}
+@media(max-width:760px){.wrap{grid-template-columns:minmax(0,1fr)}}
+@media(prefers-reduced-motion:reduce){#needle{transition:none!important}.toast{transition:none}}
+</style>
+</head>
+<body>
+<header class="top">
+<h1>Calculateur MTBF · MTTR</h1>
+<p>Saisis la période, les pannes et les arrêts : la disponibilité s'affiche sur le cadran.</p>
+</header>
+
+<main class="wrap">
+<section class="card meter" aria-label="Résultats">
+<div class="fig"><svg id="g" role="img" aria-label="Cadran de disponibilité"></svg></div>
+<div class="verdict"><i class="dot" id="dot"></i><span id="verdict">—</span></div>
+<div class="kpis">
+<div class="k main"><span>Disponibilité</span><b id="kD">—</b><small>Temps de fonctionnement / ouverture</small></div>
+<div class="k"><span>MTBF</span><b id="kB">—</b><small>Temps moyen entre pannes</small></div>
+<div class="k"><span>MTTR</span><b id="kR">—</b><small>Temps moyen de réparation</small></div>
+<div class="k"><span>Taux de panne λ</span><b id="kL">—</b><small>Pannes par 1000 h de marche</small></div>
+</div>
+<div class="calc" id="calc"></div>
+</section>
+
+<section class="card">
+<h2>Données</h2>
+<form id="f" novalidate>
+<label for="mach">Machine / ligne</label>
+<input id="mach" type="text" placeholder="Ex. Remplisseuse L2" autocomplete="off">
+
+<label for="to">Temps d'ouverture (h)</label>
+<input id="to" type="number" inputmode="decimal" min="0" step="any">
+<div class="quick" id="qTO">
+<button type="button" data-h="8">1 poste (8 h)</button>
+<button type="button" data-h="120">Semaine 5×24</button>
+<button type="button" data-h="480">Mois 2×8 h</button>
+<button type="button" data-h="720">Mois 24/24</button>
+</div>
+
+<label for="n">Nombre de pannes</label>
+<input id="n" type="number" inputmode="numeric" min="0" step="1">
+
+<label for="ta">Temps total d'arrêt pour panne</label>
+<div class="row">
+<input id="ta" type="number" inputmode="decimal" min="0" step="any">
+<select id="unit" aria-label="Unité du temps d'arrêt"><option value="h">heures</option><option value="min">minutes</option></select>
+</div>
+<p class="help">Arrêts dus aux pannes uniquement (hors préventif planifié et nettoyage).</p>
+
+<details>
+<summary>Seuils du code couleur</summary>
+<div class="thr">
+<div><label for="sOk">Vert à partir de (%)</label><input id="sOk" type="number" inputmode="decimal" step="any"></div>
+<div><label for="sWarn">Orange à partir de (%)</label><input id="sWarn" type="number" inputmode="decimal" step="any"></div>
+</div>
+</details>
+
+<div class="err" id="err" role="status"></div>
+<div class="btns">
+<button type="button" class="pri" id="save">Enregistrer</button>
+<button type="button" id="copy">Copier le résumé</button>
+<button type="button" id="reset">Effacer</button>
+</div>
+</form>
+</section>
+
+<section class="card hist">
+<h2>Historique</h2>
+<ul id="list"></ul>
+<p class="help">Enregistré sur ce téléphone uniquement. Les deux premières lignes sont des exemples.</p>
+</section>
+</main>
+<div class="toast" id="toast"></div>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const KEY='mtbf-calc-v1';
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt=(v,d=1)=>Number.isFinite(v)?v.toLocaleString('fr-FR',{maximumFractionDigits:d,minimumFractionDigits:0}):'—';
+const fh=h=>!Number.isFinite(h)?'—':h<1?fmt(h*60,0)+' min':fmt(h,1)+' h';
+
+let st={inp:{mach:'Remplisseuse L2',to:480,n:6,ta:540,unit:'min',sOk:95,sWarn:90},hist:[
+ {id:1,date:'02/12/2026',mach:'Pasteurisateur',to:720,n:2,ta:4.5,D:99.4,B:357.8,R:2.25},
+ {id:2,date:'28/11/2026',mach:'Ensacheuse E1',to:480,n:14,ta:41,D:91.5,B:31.4,R:2.93}]};
+try{const s=JSON.parse(localStorage.getItem(KEY));if(s&&s.inp)st=s}catch(e){}
+const persist=()=>{try{localStorage.setItem(KEY,JSON.stringify(st))}catch(e){}};
+
+const fields=['mach','to','n','ta','unit','sOk','sWarn'];
+fields.forEach(k=>{if(st.inp[k]!==undefined)$(k).value=st.inp[k]});
+
+let res=null;
+function compute(){
+ fields.forEach(k=>st.inp[k]=$(k).value);
+ const to=parseFloat($('to').value),n=parseInt($('n').value,10);
+ let ta=parseFloat($('ta').value);const unit=$('unit').value;
+ const sOk=parseFloat($('sOk').value)||95,sWarn=parseFloat($('sWarn').value)||90;
+ let e='';
+ if([to,n,ta].some(v=>!Number.isFinite(v)))e='Renseigne les trois valeurs.';
+ else{
+  if(unit==='min')ta=ta/60;
+  if(to<=0)e="Le temps d'ouverture doit être supérieur à 0.";
+  else if(n<0||ta<0)e='Valeurs négatives impossibles.';
+  else if(ta>to)e="Le temps d'arrêt dépasse le temps d'ouverture.";
+  else if(n===0&&ta>0)e="Des arrêts sans panne ? Indique au moins 1 panne.";
+ }
+ $('err').textContent=e;
+ if(e){res=null;render();persist();return}
+ const tf=to-ta;
+ const D=tf/to*100;
+ const B=n>0?tf/n:Infinity,R=n>0?ta/n:0,L=n/tf*1000;
+ res={mach:$('mach').value.trim()||'Équipement',to,n,ta,tf,D,B,R,L,sOk,sWarn};
+ render();persist();
+}
+const col=(D,a,b)=>D>=a?'var(--ok)':D>=b?'var(--warn)':'var(--bad)';
+const word=(D,a,b)=>D>=a?'Bonne disponibilité':D>=b?'À surveiller':'Disponibilité insuffisante';
+
+function render(){
+ const r=res;
+ $('kD').textContent=r?fmt(r.D,1)+' %':'—';
+ $('kB').textContent=r?(r.n?fh(r.B):'Aucune panne'):'—';
+ $('kR').textContent=r?(r.n?fh(r.R):'—'):'—';
+ $('kL').textContent=r?fmt(r.L,2):'—';
+ $('dot').style.background=r?col(r.D,r.sOk,r.sWarn):'var(--line)';
+ $('verdict').textContent=r?word(r.D,r.sOk,r.sWarn):'En attente de données';
+ $('calc').innerHTML=r?`<p>Temps de fonctionnement = ${fmt(r.to)} − ${fmt(r.ta,2)} = <b>${fmt(r.tf,2)} h</b></p>`+
+  (r.n?`<p>MTBF = ${fmt(r.tf,2)} / ${r.n} = ${fmt(r.B,2)} h · MTTR = ${fmt(r.ta,2)} / ${r.n} = ${fmt(r.R,2)} h</p>`:'')+
+  `<p>Disponibilité = MTBF / (MTBF + MTTR) = ${fmt(r.D,2)} %</p>`:'';
+ draw();
+}
+
+const s=$('g');let cur=null;
+function draw(){
+ const W=s.clientWidth,H=s.clientHeight;if(!W||!H)return;
+ const lo=70,hi=100,cx=W/2,R=Math.min(W/2-24,H-40),cy=R+16,th=Math.max(14,R*.13);
+ const sOk=res?res.sOk:parseFloat($('sOk').value)||95,sWarn=res?res.sWarn:parseFloat($('sWarn').value)||90;
+ const ang=v=>Math.PI*(1-(Math.min(hi,Math.max(lo,v))-lo)/(hi-lo));
+ const pt=(a,r)=>[cx+r*Math.cos(a),cy-r*Math.sin(a)];
+ const arc=(v1,v2,c)=>{const a1=ang(v1),a2=ang(v2),[x1,y1]=pt(a1,R),[x2,y2]=pt(a2,R);return `<path d="M${x1} ${y1}A${R} ${R} 0 0 1 ${x2} ${y2}" fill="none" stroke="${c}" stroke-width="${th}"/>`};
+ let t=arc(lo,sWarn,'var(--bad)')+arc(sWarn,sOk,'var(--warn)')+arc(sOk,hi,'var(--ok)');
+ const step=W<420?10:5;
+ for(let v=lo;v<=hi;v+=step){const a=ang(v),[x1,y1]=pt(a,R-th/2-2),[x2,y2]=pt(a,R-th/2-10),[tx,ty]=pt(a,R-th/2-24);
+  t+=`<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="var(--mut)" stroke-width="2"/><text x="${tx}" y="${ty+5}" text-anchor="middle" font-size="13" fill="var(--mut)">${v}</text>`}
+ const v=res?res.D:lo,a=ang(v),deg=90-a*180/Math.PI;
+ t+=`<g id="needle" style="transform-origin:${cx}px ${cy}px;transform:rotate(${cur===null?-90:cur}deg);transition:transform .7s cubic-bezier(.3,1.4,.5,1)"><path d="M${cx-6} ${cy} L${cx} ${cy-R+th+6} L${cx+6} ${cy}Z" fill="var(--ink)"/></g>`;
+ t+=`<circle cx="${cx}" cy="${cy}" r="11" fill="var(--ink)"/><circle cx="${cx}" cy="${cy}" r="4" fill="var(--panel)"/>`;
+ t+=`<text x="${cx}" y="${cy-R*.36}" text-anchor="middle" font-size="${Math.round(Math.max(26,R*.24))}" font-weight="800" fill="${res?col(res.D,sOk,sWarn):'var(--mut)'}" style="font-family:'Red Hat Display',sans-serif;paint-order:stroke;stroke:var(--panel);stroke-width:5px">${res?fmt(res.D,1)+' %':'—'}</text>`;
+ t+=`<text x="${cx-R}" y="${cy+26}" text-anchor="middle" font-size="13" fill="var(--mut)">${res&&res.D<lo?'< 70 %':''}</text>`;
+ s.innerHTML=t;
+ const nd=s.querySelector('#needle');nd.getBoundingClientRect();
+ requestAnimationFrame(()=>{nd.style.transform=`rotate(${deg}deg)`});cur=deg;
+}
+const ro=new ResizeObserver(draw);ro.observe(s);
+
+function list(){
+ const sOk=parseFloat($('sOk').value)||95,sWarn=parseFloat($('sWarn').value)||90;
+ $('list').innerHTML=st.hist.length?st.hist.map(h=>`<li><div><b>${esc(h.mach)}</b><span>${esc(h.date)} · ${fmt(+h.to)} h · ${esc(h.n)} panne(s) · MTBF ${h.n>0?fh(+h.B):'—'} · MTTR ${h.n>0?fh(+h.R):'—'}</span></div><span class="tag" style="background:${col(+h.D,sOk,sWarn)}">${fmt(+h.D,1)} %</span><button type="button" data-del="${esc(h.id)}" aria-label="Supprimer">✕</button></li>`).join(''):'<li class="empty">Aucun calcul enregistré.</li>';
+}
+const toast=m=>{const t=$('toast');t.textContent=m;t.classList.add('on');clearTimeout(toast.t);toast.t=setTimeout(()=>t.classList.remove('on'),1800)};
+const today=()=>{const d=new Date();return String(d.getDate()).padStart(2,'0')+'/'+String(d.getMonth()+1).padStart(2,'0')+'/'+d.getFullYear()};
+
+$('f').addEventListener('input',compute);
+$('f').addEventListener('submit',e=>e.preventDefault());
+$('qTO').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;$('to').value=b.dataset.h;compute()});
+$('save').addEventListener('click',()=>{if(!res){toast('Complète les données');return}
+ st.hist.unshift({id:Date.now(),date:today(),mach:res.mach,to:res.to,n:res.n,ta:res.ta,D:res.D,B:res.B,R:res.R});
+ st.hist=st.hist.slice(0,50);persist();list();toast('Calcul enregistré')});
+$('list').addEventListener('click',e=>{const b=e.target.closest('[data-del]');if(!b)return;
+ st.hist=st.hist.filter(h=>String(h.id)!==b.dataset.del);persist();list()});
+$('reset').addEventListener('click',()=>{['mach','to','n','ta'].forEach(k=>$(k).value='');compute();$('mach').focus()});
+$('copy').addEventListener('click',async()=>{if(!res){toast('Complète les données');return}
+ const t=`${res.mach} – ${today()}\nOuverture : ${fmt(res.to)} h | Pannes : ${res.n} | Arrêts : ${fmt(res.ta,2)} h\nDisponibilité : ${fmt(res.D,1)} % (${word(res.D,res.sOk,res.sWarn)})\nMTBF : ${res.n?fh(res.B):'—'} | MTTR : ${res.n?fh(res.R):'—'}`;
+ try{await navigator.clipboard.writeText(t);toast('Résumé copié')}catch(e){toast('Copie refusée par le navigateur')}});
+['sOk','sWarn'].forEach(k=>$(k).addEventListener('input',list));
+
+compute();list();
+}
+</script>
+</body>
+</html>
