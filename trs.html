@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Suivi du TRS</title>
+<meta name="claude:search" content="Outil de suivi du TRS (taux de rendement synthétique) pour une ligne de production agroalimentaire : à partir du temps d'ouverture, des arrêts planifiés et non planifiés, de la cadence nominale, de la production et des rebuts, il calcule disponibilité, performance, qualité, TRS et TRG, montre la cascade des pertes de temps et désigne la plus grosse perte. Historique par machine avec graphique d'évolution du TRS face à l'objectif.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@700;800&family=Red+Hat+Text:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+/* Same visual system as the MTBF calculator (index.html):
+   oxford blue band, white panels, magenta for the result, signal green/orange/red for status only. */
+:root{color-scheme:light dark;--bg:light-dark(#eef1f7,#070f26);--band:#0b1f4b;--panel:light-dark(#fff,#101b3d);--ink:light-dark(#0d1530,#e9edf8);--mut:light-dark(#4d5878,#a5aecb);--line:light-dark(#d5dbe8,#24315c);--base:light-dark(#9aa5c2,#4a5a8a);--loss:light-dark(#5f6b8c,#8d98bb);--acc:light-dark(#c70e54,#ff4d8d);--ok:#12a150;--warn:#f08c00;--bad:#e0322b}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 "Red Hat Text",system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:"Red Hat Display",system-ui,sans-serif;letter-spacing:-.02em;line-height:1.05;margin:0}
+.top{background:var(--band);color:#fff;padding:14px max(4vw,16px) 90px}
+.nav{display:flex;gap:6px;margin-bottom:14px;flex-wrap:wrap}
+.nav a{color:#c4cde6;text-decoration:none;font-weight:700;font-size:14px;padding:6px 12px;border-radius:999px;border:1px solid #2c4278}
+.nav a[aria-current]{background:#fff;color:var(--band);border-color:#fff}
+.top h1{font-size:clamp(28px,6vw,42px);font-weight:800}
+.top p{margin:6px 0 0;color:#c4cde6;max-width:62ch}
+.wrap{max-width:1180px;margin:-70px auto 0;padding:0 max(4vw,16px) 40px;display:grid;gap:16px;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);align-items:start}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px}
+h2{font-size:22px;margin-bottom:12px}
+.hero{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.hero .lab{color:var(--mut);font-weight:500}
+.hero .big{font:800 clamp(52px,13vw,84px)/1 "Red Hat Display",sans-serif;color:var(--acc)}
+.verdict{display:flex;align-items:center;gap:8px;font-weight:700;margin-top:6px}
+.dot{width:12px;height:12px;border-radius:50%;background:var(--line);flex:none}
+.trg{text-align:right;color:var(--mut);font-size:14px}
+.trg b{display:block;color:var(--ink);font:800 26px/1.1 "Red Hat Display",sans-serif}
+.kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:16px}
+.k{border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.k b{display:block;font:800 clamp(22px,5vw,28px)/1.1 "Red Hat Display",sans-serif;white-space:nowrap}
+.k span{color:var(--mut);font-size:14px}
+.k small{display:block;color:var(--mut);font-size:12.5px}
+.k.low{border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}
+h3{font:700 16px/1.2 "Red Hat Display",sans-serif;margin:20px 0 8px}
+.wf{display:grid;gap:6px}
+.wf .r{display:grid;grid-template-columns:minmax(0,9.5em) minmax(0,1fr);gap:10px;align-items:center;font-size:14px}
+.wf .r>span{color:var(--mut);line-height:1.2}
+.wf .t{position:relative;height:30px}
+.wf .t i{position:absolute;top:3px;bottom:3px;border-radius:4px;background:var(--loss);transition:left .5s,width .5s}
+.wf .t em{position:absolute;top:50%;transform:translateY(-50%);font-style:normal;font-weight:700;color:var(--ink);white-space:nowrap;font-size:13.5px}
+.wf .r.base .t i{background:var(--base)}
+.wf .r.end .t i{background:var(--acc)}
+.wf .r.end>span{color:var(--ink);font-weight:700}
+.focus{margin-top:14px;border-left:4px solid var(--acc);padding:8px 12px;background:color-mix(in srgb,var(--acc) 7%,transparent);border-radius:0 8px 8px 0;font-size:14.5px}
+.calc{font-size:13.5px;color:var(--mut);margin-top:14px;border-top:1px solid var(--line);padding-top:10px}
+.calc p{margin:3px 0}
+label{display:block;font-weight:500;margin:12px 0 4px}
+.row{display:flex;gap:8px}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;align-items:end}
+input,select{font:inherit;font-size:16px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px 12px;min-height:46px;width:100%}
+input:focus,select:focus,button:focus-visible,a:focus-visible{outline:3px solid color-mix(in srgb,var(--acc) 55%,transparent);outline-offset:1px}
+.row select{width:7em;flex:none}
+.help{color:var(--mut);font-size:13px;margin:4px 0 0}
+.quick{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+button{font:inherit;font-weight:700;min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--ink);padding:8px 14px;cursor:pointer}
+button:active{transform:translateY(1px)}
+.quick button{min-height:38px;font-size:14px;font-weight:500;padding:6px 10px}
+.btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
+.pri{background:var(--acc);border-color:var(--acc);color:#fff}
+.err{color:var(--bad);font-weight:700;font-size:14px;min-height:1.2em;margin-top:10px}
+.warnmsg{color:var(--warn)}
+details{margin-top:14px}summary{cursor:pointer;font-weight:700;min-height:44px;display:flex;align-items:center}
+.hist{grid-column:1/-1}
+.hhead{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:6px}
+.hhead h2{margin:0}
+.hhead select{width:auto;min-width:12em}
+.chart{position:relative;height:220px;margin:6px 0 4px}
+.chart svg{position:absolute;inset:0;width:100%;height:100%}
+.chart svg text{font-family:"Red Hat Text",system-ui,sans-serif}
+.tip{position:absolute;pointer-events:none;background:var(--ink);color:var(--bg);font-size:13px;padding:6px 9px;border-radius:8px;white-space:nowrap;opacity:0;transform:translate(-50%,calc(-100% - 8px));transition:opacity .12s}
+.tip.on{opacity:1}
+.hist ul{list-style:none;margin:0;padding:0}
+.hist li{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:10px;align-items:center;border-top:1px solid var(--line);padding:10px 0}
+.hist li b{display:block}
+.hist li span{color:var(--mut);font-size:13px}
+.tag{font-weight:800;white-space:nowrap;padding:4px 10px;border-radius:999px;color:#fff;font-size:14px}
+.hist li button{min-height:40px;padding:4px 10px;font-weight:500}
+.empty{color:var(--mut)}
+.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;opacity:0;transition:opacity .2s;pointer-events:none}
+.toast.on{opacity:1}
+@media(max-width:760px){.wrap{grid-template-columns:minmax(0,1fr)}.wf .r{grid-template-columns:minmax(0,7.5em) minmax(0,1fr)}}
+@media(max-width:420px){.kpis{grid-template-columns:minmax(0,1fr)}}
+@media(prefers-reduced-motion:reduce){.wf .t i,.toast,.tip{transition:none}}
+</style>
+</head>
+<body>
+<header class="top">
+<nav class="nav" aria-label="Outils"><a href="index.html">MTBF · MTTR</a><a href="trs.html" aria-current="page">TRS</a></nav>
+<h1>Suivi du TRS</h1>
+<p>Saisis le poste ou la période : le TRS se décompose en disponibilité × performance × qualité, et la cascade montre où part le temps.</p>
+</header>
+
+<main class="wrap">
+<section class="card" aria-label="Résultats">
+<div class="hero">
+<div><div class="lab">TRS</div><div class="big" id="kT">—</div>
+<div class="verdict"><i class="dot" id="dot"></i><span id="verdict">En attente de données</span></div></div>
+<div class="trg">TRG<b id="kG">—</b>sur temps d'ouverture</div>
+</div>
+<div class="kpis">
+<div class="k" id="cD"><span>Disponibilité</span><b id="kD">—</b><small>Fonctionnement / temps requis</small></div>
+<div class="k" id="cP"><span>Performance</span><b id="kP">—</b><small>Cadence réelle / nominale</small></div>
+<div class="k" id="cQ"><span>Qualité</span><b id="kQ">—</b><small>Bonnes / produites</small></div>
+</div>
+
+<h3>Cascade des temps (h)</h3>
+<div class="wf" id="wf"></div>
+<div class="focus" id="focus" hidden></div>
+<div class="calc" id="calc"></div>
+</section>
+
+<section class="card">
+<h2>Données</h2>
+<form id="f" novalidate>
+<label for="mach">Machine / ligne</label>
+<input id="mach" type="text" placeholder="Ex. Remplisseuse L2" autocomplete="off">
+
+<label for="to">Temps d'ouverture (h)</label>
+<input id="to" type="number" inputmode="decimal" min="0" step="any">
+<div class="quick" id="qTO">
+<button type="button" data-h="8">1 poste (8 h)</button>
+<button type="button" data-h="16">2 postes</button>
+<button type="button" data-h="24">24 h</button>
+<button type="button" data-h="120">Semaine 5×24</button>
+</div>
+
+<div class="two">
+<div><label for="ap">Arrêts planifiés (min)</label><input id="ap" type="number" inputmode="decimal" min="0" step="any"></div>
+<div><label for="anp">Arrêts non planifiés (min)</label><input id="anp" type="number" inputmode="decimal" min="0" step="any"></div>
+</div>
+<p class="help">Planifiés : pauses, préventif, NEP/nettoyage, réunion. Non planifiés : pannes, changements de format, réglages, manque matière ou emballage.</p>
+
+<label for="cad">Cadence nominale</label>
+<div class="row">
+<input id="cad" type="number" inputmode="decimal" min="0" step="any">
+<select id="cu" aria-label="Unité de cadence"><option value="h">unités/h</option><option value="min">unités/min</option></select>
+</div>
+
+<div class="two">
+<div><label for="prod">Quantité produite</label><input id="prod" type="number" inputmode="numeric" min="0" step="1"></div>
+<div><label for="reb">Rebuts / non conformes</label><input id="reb" type="number" inputmode="numeric" min="0" step="1"></div>
+</div>
+<p class="help">Quantité produite = toutes les unités sorties, bonnes et mauvaises.</p>
+
+<details>
+<summary>Objectif et code couleur</summary>
+<div class="two">
+<div><label for="sOk">Vert (objectif) à partir de (%)</label><input id="sOk" type="number" inputmode="decimal" step="any"></div>
+<div><label for="sWarn">Orange à partir de (%)</label><input id="sWarn" type="number" inputmode="decimal" step="any"></div>
+</div>
+</details>
+
+<div class="err" id="err" role="status"></div>
+<div class="btns">
+<button type="button" class="pri" id="save">Enregistrer</button>
+<button type="button" id="copy">Copier le résumé</button>
+<button type="button" id="reset">Effacer</button>
+</div>
+</form>
+</section>
+
+<section class="card hist">
+<div class="hhead"><h2>Historique du TRS</h2>
+<select id="fm" aria-label="Filtrer par machine"></select></div>
+<div class="chart" id="chart"><svg id="g" role="img" aria-label="Évolution du TRS enregistré"></svg><div class="tip" id="tip"></div></div>
+<ul id="list"></ul>
+<p class="help">Enregistré sur ce téléphone uniquement. Les lignes déjà présentes sont des exemples, supprime-les avec ✕.</p>
+</section>
+</main>
+<div class="toast" id="toast"></div>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const KEY='trs-suivi-v1';
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt=(v,d=1)=>Number.isFinite(v)?v.toLocaleString('fr-FR',{maximumFractionDigits:d,minimumFractionDigits:0}):'—';
+const pc=v=>fmt(v,1)+' %';
+const fh=h=>!Number.isFinite(h)?'—':Math.abs(h)<1?fmt(h*60,0)+' min':fmt(h,2)+' h';
+
+const ex=(id,date,mach,to,T,D,P,Q,main)=>({id,date,mach,to,T,D,P,Q,main});
+let st={inp:{mach:'Remplisseuse L2',to:16,ap:60,anp:95,cad:3000,cu:'h',prod:38500,reb:420,sOk:85,sWarn:65},hist:[
+ ex(6,'05/12/2026','Remplisseuse L2',16,79.8,87.9,93.1,97.5,'Arrêts non planifiés'),
+ ex(5,'04/12/2026','Ensacheuse E1',16,61.2,72.4,88.0,96.1,'Arrêts non planifiés'),
+ ex(4,'04/12/2026','Remplisseuse L2',16,72.4,81.3,91.0,97.9,'Arrêts non planifiés'),
+ ex(3,'03/12/2026','Remplisseuse L2',16,86.1,93.8,93.4,98.3,'Écarts de cadence'),
+ ex(2,'02/12/2026','Remplisseuse L2',16,81.0,90.2,92.6,97.0,'Arrêts non planifiés'),
+ ex(1,'01/12/2026','Remplisseuse L2',16,77.3,85.5,92.9,97.3,'Arrêts non planifiés')]};
+try{const s=JSON.parse(localStorage.getItem(KEY));if(s&&s.inp)st=s}catch(e){}
+const persist=()=>{try{localStorage.setItem(KEY,JSON.stringify(st))}catch(e){}};
+
+const fields=['mach','to','ap','anp','cad','cu','prod','reb','sOk','sWarn'];
+fields.forEach(k=>{if(st.inp[k]!==undefined)$(k).value=st.inp[k]});
+const thr=()=>[parseFloat($('sOk').value)||85,parseFloat($('sWarn').value)||65];
+const col=(v,[a,b])=>v>=a?'var(--ok)':v>=b?'var(--warn)':'var(--bad)';
+const word=(v,[a,b])=>v>=a?'Objectif atteint':v>=b?'Sous l\'objectif, à améliorer':'TRS insuffisant';
+
+let res=null;
+function compute(){
+ fields.forEach(k=>st.inp[k]=$(k).value);
+ const n=k=>parseFloat($(k).value);
+ const to=n('to'),ap=n('ap'),anp=n('anp'),cad=n('cad'),prod=n('prod'),reb=n('reb');
+ let e='',w='';
+ if([to,ap,anp,cad,prod,reb].some(v=>!Number.isFinite(v)))e='Renseigne toutes les valeurs (0 si aucun arrêt ou rebut).';
+ else if(to<=0)e="Le temps d'ouverture doit être supérieur à 0.";
+ else if([ap,anp,cad,prod,reb].some(v=>v<0))e='Valeurs négatives impossibles.';
+ else if(cad<=0)e='La cadence nominale doit être supérieure à 0.';
+ else if((ap+anp)/60>=to)e="Les arrêts dépassent le temps d'ouverture.";
+ else if(reb>prod)e='Plus de rebuts que de quantité produite.';
+ const errEl=$('err');errEl.classList.remove('warnmsg');
+ if(e){errEl.textContent=e;res=null;render();persist();return}
+ const cadH=$('cu').value==='min'?cad*60:cad;
+ const TR=to-ap/60,TF=TR-anp/60,good=prod-reb;
+ const TN=prod/cadH,TU=good/cadH;
+ const D=TF/TR*100,P=TF>0?TN/TF*100:0,Q=prod>0?good/prod*100:0;
+ const T=TU/TR*100,G=TU/to*100;
+ if(P>100.5){w='Performance > 100 % : la cadence nominale saisie est sans doute trop basse.'}
+ errEl.textContent=w;if(w)errEl.classList.add('warnmsg');
+ const losses=[['Arrêts non planifiés',anp/60],['Écarts de cadence',Math.max(0,TF-TN)],['Non-qualité',TN-TU]];
+ const main=losses.reduce((a,b)=>b[1]>a[1]?b:a);
+ res={mach:$('mach').value.trim()||'Ligne',to,ap,anp,cadH,prod,reb,good,TR,TF,TN,TU,D,P,Q,T,G,losses,main};
+ render();persist();
+}
+
+function render(){
+ const r=res,t=thr();
+ $('kT').textContent=r?pc(r.T):'—';
+ $('kG').textContent=r?pc(r.G):'—';
+ $('kD').textContent=r?pc(r.D):'—';$('kP').textContent=r?pc(r.P):'—';$('kQ').textContent=r?pc(r.Q):'—';
+ $('dot').style.background=r?col(r.T,t):'var(--line)';
+ $('verdict').textContent=r?word(r.T,t)+` (objectif ${fmt(t[0],0)} %)`:'En attente de données';
+ ['cD','cP','cQ'].forEach(c=>$(c).classList.remove('low'));
+ if(r){const m=Math.min(r.D,r.P,r.Q);$(r.D===m?'cD':r.P===m?'cP':'cQ').classList.add('low')}
+ // waterfall
+ if(!r){$('wf').innerHTML='<p class="empty">Complète les données pour voir la cascade.</p>';$('focus').hidden=true;$('calc').innerHTML='';return}
+ const S=r.TR,pos=x=>x/S*100;
+ const row=(cls,name,left,w,txt,tip)=>{const L=pos(left),W=Math.max(pos(w),.4);
+  const st=W>45?`left:calc(${L}% + 8px);color:${cls==='end'?'#fff':'var(--ink)'}`:L+W>62?`right:calc(${100-L}% + 6px)`:`left:calc(${L+W}% + 6px)`;
+  return `<div class="r ${cls}" title="${esc(tip)}"><span>${name}</span><div class="t"><i style="left:${L}%;width:${W}%"></i><em style="${st}">${txt}</em></div></div>`};
+ let h=row('base','Temps requis',0,S,fh(S),`Ouverture ${fh(r.to)} − arrêts planifiés ${fh(r.ap/60)}`);
+ let x=S;
+ r.losses.forEach(([name,v])=>{x-=v;const u=Math.round(v*r.cadH);h+=row('','− '+name,x,v,'− '+fh(v),`${name} : ${fh(v)} ≈ ${fmt(u,0)} unités perdues`)});
+ h+=row('end','= Temps utile',0,r.TU,fh(r.TU)+' · '+pc(r.T),`${fmt(r.good,0)} bonnes unités à cadence nominale`);
+ $('wf').innerHTML=h;
+ const [mn,mv]=r.main;
+ $('focus').hidden=false;
+ $('focus').innerHTML=mv>0?`<b>Plus grosse perte : ${esc(mn)}</b> — ${fh(mv)}, soit ≈ ${fmt(Math.round(mv*r.cadH),0)} unités. `+
+  ({'Arrêts non planifiés':'Pistes : Pareto des causes d\'arrêt, SMED sur les changements de format.','Écarts de cadence':'Pistes : micro-arrêts, ralentissements, réglages et bourrages.','Non-qualité':'Pistes : causes des rebuts au démarrage et en production, réglages.'}[mn]):'Aucune perte : vérifie les saisies.';
+ $('calc').innerHTML=`<p>Temps requis = ${fmt(r.to,2)} − ${fmt(r.ap/60,2)} = ${fmt(r.TR,2)} h · Fonctionnement = ${fmt(r.TF,2)} h</p>`+
+  `<p>Temps net = ${fmt(r.prod,0)} / ${fmt(r.cadH,0)} u/h = ${fmt(r.TN,2)} h · Temps utile = ${fmt(r.good,0)} / ${fmt(r.cadH,0)} = ${fmt(r.TU,2)} h</p>`+
+  `<p>TRS = D × P × Q = ${fmt(r.D,1)} % × ${fmt(r.P,1)} % × ${fmt(r.Q,1)} % = <b>${fmt(r.T,1)} %</b> · TRG = utile / ouverture = ${fmt(r.G,1)} %</p>`;
+}
+
+// history + trend chart
+const g=$('g'),tip=$('tip');
+function machines(){return [...new Set(st.hist.map(h=>h.mach))]}
+function fillFilter(){
+ const cur=$('fm').value,ms=machines();
+ $('fm').innerHTML='<option value="">Toutes les machines</option>'+ms.map(m=>`<option>${esc(m)}</option>`).join('');
+ $('fm').value=ms.includes(cur)?cur:(ms.includes(st.inp.mach)?st.inp.mach:'');
+}
+const rows=()=>{const f=$('fm').value;return st.hist.filter(h=>!f||h.mach===f)};
+function list(){
+ const t=thr(),rs=rows();
+ $('list').innerHTML=rs.length?rs.map(h=>`<li><div><b>${esc(h.mach)}</b><span>${esc(h.date)} · D ${fmt(+h.D,1)} % · P ${fmt(+h.P,1)} % · Q ${fmt(+h.Q,1)} % · perte n°1 : ${esc(h.main)}</span></div><span class="tag" style="background:${col(+h.T,t)}">${fmt(+h.T,1)} %</span><button type="button" data-del="${esc(h.id)}" aria-label="Supprimer">✕</button></li>`).join(''):'<li class="empty">Aucun TRS enregistré.</li>';
+ draw();
+}
+let bars=[];
+function draw(){
+ const W=g.clientWidth,H=g.clientHeight;if(!W||!H)return;
+ const data=rows().slice(0,W<480?10:16).reverse(),t=thr();
+ const ml=36,mr=8,mt=10,mb=26,pw=W-ml-mr,ph=H-mt-mb,y=v=>mt+ph*(1-Math.max(0,Math.min(100,v))/100);
+ let s='';
+ [0,50,100].forEach(v=>{s+=`<line x1="${ml}" x2="${W-mr}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text x="${ml-6}" y="${y(v)+4}" text-anchor="end" font-size="12" fill="var(--mut)">${v}</text>`});
+ bars=[];
+ if(!data.length){s+=`<text x="${ml+pw/2}" y="${mt+ph/2}" text-anchor="middle" font-size="14" fill="var(--mut)">Aucune donnée</text>`;g.innerHTML=s;return}
+ const n=data.length,slot=pw/n,bw=Math.min(36,slot*.6);
+ data.forEach((d,i)=>{const cx=ml+slot*(i+.5),x0=cx-bw/2,top=y(+d.T),b=y(0),r=Math.min(4,bw/2,b-top);
+  s+=`<path d="M${x0} ${b}V${top+r}Q${x0} ${top} ${x0+r} ${top}H${x0+bw-r}Q${x0+bw} ${top} ${x0+bw} ${top+r}V${b}Z" fill="var(--acc)"/>`;
+  if(i===n-1)s+=`<text x="${cx}" y="${top-6}" text-anchor="middle" font-size="12.5" font-weight="700" fill="var(--ink)" style="paint-order:stroke;stroke:var(--panel);stroke-width:4px">${fmt(+d.T,1)}</text>`;
+  if(n<=8||i%2===n%2||i===n-1)s+=`<text x="${cx}" y="${H-8}" text-anchor="middle" font-size="12" fill="var(--mut)">${esc(String(d.date).slice(0,5))}</text>`;
+  bars.push({x:cx,left:ml+slot*i,w:slot,top,d})});
+ const yo=y(t[0]);
+ s+=`<line x1="${ml}" x2="${W-mr}" y1="${yo}" y2="${yo}" stroke="var(--ink)" stroke-width="1.5" stroke-dasharray="5 4"/><text x="${ml+4}" y="${yo-5}" text-anchor="start" font-size="12" fill="var(--ink)" style="paint-order:stroke;stroke:var(--panel);stroke-width:4px">Objectif ${fmt(t[0],0)} %</text>`;
+ g.innerHTML=s;
+}
+$('chart').addEventListener('pointermove',e=>{const R=g.getBoundingClientRect(),px=e.clientX-R.left;
+ const b=bars.find(b=>px>=b.left&&px<b.left+b.w);if(!b){tip.classList.remove('on');return}
+ const d=b.d;tip.innerHTML=`<b>${esc(d.mach)}</b> · ${esc(d.date)}<br>TRS ${fmt(+d.T,1)} % · D ${fmt(+d.D,1)} · P ${fmt(+d.P,1)} · Q ${fmt(+d.Q,1)}`;
+ tip.style.left=Math.min(Math.max(b.x,90),R.width-90)+'px';tip.style.top=b.top+'px';tip.classList.add('on')});
+$('chart').addEventListener('pointerleave',()=>tip.classList.remove('on'));
+new ResizeObserver(draw).observe(g);
+
+const toast=m=>{const t=$('toast');t.textContent=m;t.classList.add('on');clearTimeout(toast.t);toast.t=setTimeout(()=>t.classList.remove('on'),1800)};
+const today=()=>{const d=new Date();return String(d.getDate()).padStart(2,'0')+'/'+String(d.getMonth()+1).padStart(2,'0')+'/'+d.getFullYear()};
+
+$('f').addEventListener('input',compute);
+$('f').addEventListener('submit',e=>e.preventDefault());
+$('qTO').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;$('to').value=b.dataset.h;compute()});
+$('save').addEventListener('click',()=>{if(!res){toast('Complète les données');return}
+ const r=res;st.hist.unshift({id:Date.now(),date:today(),mach:r.mach,to:r.to,T:+r.T.toFixed(1),D:+r.D.toFixed(1),P:+r.P.toFixed(1),Q:+r.Q.toFixed(1),main:r.main[0]});
+ st.hist=st.hist.slice(0,200);persist();fillFilter();$('fm').value=r.mach;list();toast('TRS enregistré')});
+$('list').addEventListener('click',e=>{const b=e.target.closest('[data-del]');if(!b)return;
+ st.hist=st.hist.filter(h=>String(h.id)!==b.dataset.del);persist();fillFilter();list()});
+$('fm').addEventListener('change',list);
+$('reset').addEventListener('click',()=>{['mach','to','ap','anp','prod','reb'].forEach(k=>$(k).value='');compute();$('mach').focus()});
+$('copy').addEventListener('click',async()=>{if(!res){toast('Complète les données');return}
+ const r=res,t=thr();
+ const txt=`${r.mach} – ${today()}\nTRS : ${pc(r.T)} (${word(r.T,t)}, objectif ${fmt(t[0],0)} %)\nDispo ${pc(r.D)} | Perf ${pc(r.P)} | Qualité ${pc(r.Q)} | TRG ${pc(r.G)}\nProduit : ${fmt(r.prod,0)} | Rebuts : ${fmt(r.reb,0)} | Arrêts non planifiés : ${fmt(r.anp,0)} min\nPlus grosse perte : ${r.main[0]} (${fh(r.main[1])})`;
+ try{await navigator.clipboard.writeText(txt);toast('Résumé copié')}catch(e){toast('Copie refusée par le navigateur')}});
+['sOk','sWarn'].forEach(k=>$(k).addEventListener('input',()=>{list();render()}));
+
+compute();fillFilter();list();
+}
+</script>
+</body>
+</html>
